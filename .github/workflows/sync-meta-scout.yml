@@ -1,9 +1,6 @@
 name: Sync Meta Scout JSON
 
 on:
-  schedule:
-    # Run hourly, offset from the top of the hour to reduce scheduler contention.
-    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
