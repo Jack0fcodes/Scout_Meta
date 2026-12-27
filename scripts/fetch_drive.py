@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Manually fetch the newest Meta_Scout.json from the Scout_Data Drive folder.
+"""Fetch the newest publicly shared Meta_Scout.json from Google Drive.
 
 Authentication:
-  Set GOOGLE_SERVICE_ACCOUNT_JSON to the complete service-account JSON document.
-  Share the Scout_Data folder with the service account's client_email as Viewer.
+  Set GOOGLE_DRIVE_API_KEY to an API key restricted to the Google Drive API.
+  The Scout_Data folder and its JSON file must be shared as
+  "Anyone with the link" / Viewer.
 
 Run from the repository root:
   pip install -r requirements.txt
   python scripts/fetch_drive.py
 
-The script only downloads and validates the source file. It never deletes the
-previous published JSON when Drive lookup or validation fails.
+The script discovers the newest matching file on every run, so it does not
+depend on a permanent Drive file ID. It never overwrites the previous local
+snapshot unless the downloaded content passes JSON validation.
 """
 from __future__ import annotations
 
@@ -21,7 +23,6 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaIoBaseDownload
@@ -30,25 +31,20 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "data" / "Meta_Scout.json"
 FOLDER_ID = "1wRTPU_M6t0Kre0PekC0fua0AzYh2P0ms"
 FILE_NAME = "Meta_Scout.json"
-SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
 
 
 def get_drive_service():
-    raw_credentials = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
-    if not raw_credentials:
+    api_key = os.environ.get("GOOGLE_DRIVE_API_KEY")
+    if not api_key:
         raise RuntimeError(
-            "Missing GOOGLE_SERVICE_ACCOUNT_JSON. Set it to the service-account "
-            "JSON credentials; do not commit credentials into this repository."
+            "Missing GOOGLE_DRIVE_API_KEY. Add it as a GitHub Actions secret."
         )
-    try:
-        info = json.loads(raw_credentials)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON.") from exc
-
-    credentials = service_account.Credentials.from_service_account_info(
-        info, scopes=SCOPES
+    return build(
+        "drive",
+        "v3",
+        developerKey=api_key,
+        cache_discovery=False,
     )
-    return build("drive", "v3", credentials=credentials, cache_discovery=False)
 
 
 def find_latest_file(service) -> dict[str, Any]:
@@ -63,23 +59,21 @@ def find_latest_file(service) -> dict[str, Any]:
             orderBy="modifiedTime desc",
             pageSize=1,
             fields="files(id,name,mimeType,modifiedTime,size)",
-            supportsAllDrives=True,
-            includeItemsFromAllDrives=True,
         )
         .execute()
     )
     matches = response.get("files", [])
     if not matches:
         raise RuntimeError(
-            f"No {FILE_NAME} found in the configured Scout_Data folder."
+            f"No publicly accessible {FILE_NAME} found in Scout_Data. "
+            "Check that the folder is shared as Anyone with the link / Viewer "
+            "and that the file is inside that folder."
         )
     return matches[0]
 
 
 def download_bytes(service, file_id: str) -> bytes:
-    request = service.files().get_media(
-        fileId=file_id, supportsAllDrives=True
-    )
+    request = service.files().get_media(fileId=file_id)
     with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as output:
         downloader = MediaIoBaseDownload(output, request)
         done = False
@@ -120,22 +114,29 @@ def main() -> int:
         raw = download_bytes(service, source["id"])
         validate_json(raw)
 
-        # Keep the source JSON bytes/format intact; only normalize a trailing newline.
         content = raw.decode("utf-8-sig").rstrip() + "\n"
         if OUTPUT.exists() and OUTPUT.read_text(encoding="utf-8") == content:
             print("No change: the repository already has the latest JSON.")
             print(f"Drive modified: {source.get('modifiedTime', 'unknown')}")
             return 0
 
-        temp_path = OUTPUT.with_suffix(".json.tmp")
-        temp_path.write_text(content, encoding="utf-8")
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="",
+            dir=OUTPUT.parent,
+            prefix=".Meta_Scout.",
+            suffix=".tmp",
+            delete=False,
+        ) as temp_file:
+            temp_file.write(content)
+            temp_path = Path(temp_file.name)
         temp_path.replace(OUTPUT)
 
         print("Fetch successful.")
         print(f"Source: {source['name']} (current Drive file ID: {source['id']})")
         print(f"Drive modified: {source.get('modifiedTime', 'unknown')}")
         print(f"Published locally to: {OUTPUT.relative_to(ROOT)}")
-        print("Next: review the diff, then commit and push the updated JSON.")
         return 0
     except (HttpError, RuntimeError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
