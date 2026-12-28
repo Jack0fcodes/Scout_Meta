@@ -1,12 +1,14 @@
 name: Sync Meta Scout JSON
 
+# Scheduled Drive-to-GitHub sync. Keep this workflow on the default branch.
+
 on:
-  workflow_dispatch:
   schedule:
-    # Run 1 minute after the Meta scan's :14 start; GitHub cron uses UTC.
-    # Explicit UTC hours avoid range/step ambiguity. Philippines time (UTC+8):
-    # 00:15, 03:15, 06:15, 09:15, 12:15, 15:15, 18:15, 21:15.
-    - cron: '15 1,4,7,10,13,16,19,22 * * *'
+    - cron: "15 1-22/3 * * *" # every 3 hours, 1 minute after the Meta scan (UTC)
+  workflow_dispatch: {} # allow manual runs from the Actions tab
+
+permissions:
+  contents: write
 
 concurrency:
   group: meta-scout-json-sync
@@ -16,14 +18,10 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: "pip"
