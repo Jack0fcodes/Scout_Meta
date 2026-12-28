@@ -1,10 +1,10 @@
 name: Sync Meta Scout JSON
 
-# Scheduled Drive-to-GitHub sync. Keep this workflow on the default branch.
+# Temporary 5-minute schedule test. Restore the normal 3-hour schedule after verification.
 
 on:
   schedule:
-    - cron: "15 1-22/3 * * *" # every 3 hours, 1 minute after the Meta scan (UTC)
+    - cron: "*/5 * * * *"
   workflow_dispatch: {} # allow manual runs from the Actions tab
 
 permissions:
@@ -44,6 +44,6 @@ jobs:
           fi
 
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+Jack0fcodes@users.noreply.github.com"
           git commit -m "Sync latest Meta Scout JSON"
           git push
