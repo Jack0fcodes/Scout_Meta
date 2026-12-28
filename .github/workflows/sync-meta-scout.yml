@@ -3,9 +3,9 @@ name: Sync Meta Scout JSON
 on:
   workflow_dispatch:
   schedule:
-    # Run 16 minutes after the Meta scan's :14 start; GitHub cron uses UTC.
-    # Philippines time (UTC+8): 00:30, 03:30, 06:30, 09:30, 12:30, 15:30, 18:30, 21:30.
-    - cron: '30 1-22/3 * * *'
+    # Run 5 minutes after the Meta scan's :14 start; GitHub cron uses UTC.
+    # Philippines time (UTC+8): 00:19, 03:19, 06:19, 09:19, 12:19, 15:19, 18:19, 21:19.
+    - cron: '19 1-22/3 * * *'
 
 concurrency:
   group: meta-scout-json-sync
