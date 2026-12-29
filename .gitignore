@@ -19,3 +19,4 @@ venv/
 
 # Temporary files
 *.tmp
+\ndata/.Meta_Scout_raw.json\n
