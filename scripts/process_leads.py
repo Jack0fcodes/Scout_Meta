@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Filter and normalize raw Meta Scout candidates before publishing."""
+"""Filter new Meta candidates and maintain an unlimited published lead history."""
 from __future__ import annotations
 
 import json
@@ -32,7 +32,6 @@ HIRING_CUES = (
     "commissioning an artist", "looking to hire", "artist for my",
 )
 CURRENCY = re.compile(r"(?i)(?:\$|€|£|\b(?:USD|EUR|GBP|CAD|AUD)\b)\s*([0-9][0-9,]*(?:\.\d{1,2})?)")
-NUMBER = re.compile(r"(?<![\w.])([0-9][0-9,]*(?:\.\d{1,2})?)(?![\w.])")
 
 
 def text_of(row: dict) -> str:
@@ -79,13 +78,12 @@ def has_paid_evidence(row: dict, text: str) -> bool:
     return any(cue in text for cue in PAID_CUES)
 
 
-def normalize_budget(value: object, text: str):
+def normalize_budget(value: object):
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return value if value > 0 else None
     source = str(value or "")
     match = CURRENCY.search(source)
     if not match:
-        # A bare numeric budget is accepted only when the field itself is numeric text.
         bare = re.fullmatch(r"\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*", source)
         match = bare
     if not match:
@@ -96,12 +94,44 @@ def normalize_budget(value: object, text: str):
         return None
 
 
-def process(rows: list, now: datetime) -> tuple[list, dict]:
-    kept = []
+def clean_record(row: dict) -> dict | None:
+    url = row.get("url")
+    cleaned = {
+        "post_id": row.get("post_id"),
+        "platform": "meta",
+        "source": row.get("source"),
+        "author": row.get("author"),
+        "title": str(row.get("title") or "").strip(),
+        "content": str(row.get("content") or row.get("raw_text") or row.get("post_text") or "").strip(),
+        "url": str(url).strip() if isinstance(url, str) else "",
+        "budget": normalize_budget(row.get("budget")),
+        "created_at": row.get("created_at"),
+    }
+    required = ("post_id", "source", "author", "title", "content", "url", "created_at")
+    if not all(cleaned.get(key) for key in required) or not valid_url(cleaned["url"]):
+        return None
+    return cleaned
+
+
+def process(rows: list, now: datetime, previous: list | None = None) -> tuple[list, dict]:
+    # Existing published leads are trusted historical records: retain them even
+    # after the 30-day discovery window has passed.
+    history = []
     seen = set()
+    for row in previous or []:
+        if not isinstance(row, dict):
+            continue
+        cleaned = clean_record(row)
+        if cleaned:
+            key = normalize_url(cleaned["url"])
+            if key not in seen:
+                seen.add(key)
+                history.append(cleaned)
+
+    new_leads = []
     counts = {"input": len(rows), "invalid_url": 0, "old_or_invalid_date": 0,
               "excluded": 0, "no_hiring_intent": 0, "no_paid_evidence": 0,
-              "duplicates": 0, "kept": 0}
+              "duplicates": 0, "new_kept": 0, "history_before": len(history)}
     for row in rows:
         if not isinstance(row, dict):
             counts["excluded"] += 1
@@ -114,7 +144,6 @@ def process(rows: list, now: datetime) -> tuple[list, dict]:
         if key in seen:
             counts["duplicates"] += 1
             continue
-        seen.add(key)
         if not is_recent(row.get("created_at"), now):
             counts["old_or_invalid_date"] += 1
             continue
@@ -128,26 +157,20 @@ def process(rows: list, now: datetime) -> tuple[list, dict]:
         if not has_paid_evidence(row, text):
             counts["no_paid_evidence"] += 1
             continue
-        budget = normalize_budget(row.get("budget"), text)
-        cleaned = {
-            "post_id": row.get("post_id"),
-            "platform": "meta",
-            "source": row.get("source"),
-            "author": row.get("author"),
-            "title": str(row.get("title") or "").strip(),
-            "content": str(row.get("content") or row.get("raw_text") or "").strip(),
-            "url": str(url).strip(),
-            "budget": budget,
-            "created_at": row.get("created_at"),
-        }
-        if not all(cleaned.get(k) for k in ("post_id", "source", "author", "title", "content", "created_at")):
+        cleaned = clean_record(row)
+        if not cleaned:
             counts["excluded"] += 1
             continue
-        kept.append(cleaned)
-    kept.sort(key=lambda item: item["created_at"], reverse=True)
-    kept = kept[:20]
-    counts["kept"] = len(kept)
-    return kept, counts
+        seen.add(key)
+        new_leads.append(cleaned)
+
+    # New records appear first for duplicate resolution, while all prior
+    # history remains. There is deliberately no output-count cap.
+    combined = new_leads + history
+    combined.sort(key=lambda item: item["created_at"], reverse=True)
+    counts["new_kept"] = len(new_leads)
+    counts["total_published"] = len(combined)
+    return combined, counts
 
 
 def main() -> int:
@@ -155,13 +178,22 @@ def main() -> int:
         raw = json.loads(RAW_DATA.read_text(encoding="utf-8"))
         if not isinstance(raw, list):
             raise ValueError("Expected the Drive snapshot to be a JSON array.")
-        filtered, counts = process(raw, datetime.now(timezone.utc))
+        previous = []
+        if DATA.exists():
+            existing = json.loads(DATA.read_text(encoding="utf-8"))
+            if not isinstance(existing, list):
+                raise ValueError("Expected the published lead history to be a JSON array.")
+            previous = existing
+        filtered, counts = process(raw, datetime.now(timezone.utc), previous)
         if not filtered:
-            print(f"No eligible leads after filtering; preserving previous published snapshot. Counts: {counts}")
+            print(f"No eligible leads and no existing history; nothing to publish. Counts: {counts}")
             return 2
         content = json.dumps(filtered, ensure_ascii=False, indent=2) + "\n"
+        if DATA.exists() and DATA.read_text(encoding="utf-8") == content:
+            print(f"No history changes to publish. Counts: {counts}")
+            return 0
         DATA.write_text(content, encoding="utf-8")
-        print(f"Filtering complete: {counts}")
+        print(f"Lead history updated: {counts}")
         return 0
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
