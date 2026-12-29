@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data" / "Meta_Scout.json"
+RAW_DATA = ROOT / "data" / ".Meta_Scout_raw.json"\nDATA = ROOT / "data" / "Meta_Scout.json"
 ALLOWED_HOSTS = {"facebook.com", "www.facebook.com", "instagram.com", "www.instagram.com", "threads.com", "www.threads.com", "threads.net", "www.threads.net"}
 EXCLUDED = (
     "commissions open", "commissions are open", "giveaway", "giveaways",
@@ -151,7 +151,7 @@ def process(rows: list, now: datetime) -> tuple[list, dict]:
 
 def main() -> int:
     try:
-        raw = json.loads(DATA.read_text(encoding="utf-8"))
+        raw = json.loads(RAW_DATA.read_text(encoding="utf-8"))
         if not isinstance(raw, list):
             raise ValueError("Expected the Drive snapshot to be a JSON array.")
         filtered, counts = process(raw, datetime.now(timezone.utc))
