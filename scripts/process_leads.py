@@ -10,7 +10,8 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-RAW_DATA = ROOT / "data" / ".Meta_Scout_raw.json"\nDATA = ROOT / "data" / "Meta_Scout.json"
+RAW_DATA = ROOT / "data" / ".Meta_Scout_raw.json"
+DATA = ROOT / "data" / "Meta_Scout.json"
 ALLOWED_HOSTS = {"facebook.com", "www.facebook.com", "instagram.com", "www.instagram.com", "threads.com", "www.threads.com", "threads.net", "www.threads.net"}
 EXCLUDED = (
     "commissions open", "commissions are open", "giveaway", "giveaways",
