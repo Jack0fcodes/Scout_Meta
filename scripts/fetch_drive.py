@@ -3,7 +3,7 @@
 
 Authentication:
   Set GOOGLE_DRIVE_API_KEY to an API key restricted to the Google Drive API.
-  The Scout_Data folder and its JSON file must be shared as
+  The Scout_Meta folder and its JSON file must be shared as
   "Anyone with the link" / Viewer.
 
 Run from the repository root:
@@ -28,7 +28,7 @@ from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaIoBaseDownload
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "data" / "Meta_Scout.json"
+OUTPUT = ROOT / "data" / ".Meta_Scout_raw.json"
 FOLDER_ID = "1wRTPU_M6t0Kre0PekC0fua0AzYh2P0ms"
 FILE_NAME = "Meta_Scout.json"
 
@@ -65,7 +65,7 @@ def find_latest_file(service) -> dict[str, Any]:
     matches = response.get("files", [])
     if not matches:
         raise RuntimeError(
-            f"No publicly accessible {FILE_NAME} found in Scout_Data. "
+            f"No publicly accessible {FILE_NAME} found in Scout_Meta. "
             "Check that the folder is shared as Anyone with the link / Viewer "
             "and that the file is inside that folder."
         )
