@@ -73,13 +73,25 @@ PAID = phrase_pattern(PAID_CUES)
 NEGATED_PAY = re.compile(
     r"\b(?:no|not|non|without|isn't|cannot|can't)[\s-]+(?:(?:an?|any|be|offer|offering|upfront|up-front|monetary)\s+)*"
     r"(?:paid|pay|paying|payments?|budget)\b", re.I)
+# Words allowed between "looking for a" and the role ("freelance Pokémon card").
+# The excluded ones change the meaning, as in "looking for work as an illustrator"
+# or "looking for a tattoo artist".
+DESCRIBER = (
+    r"(?!(?:work|jobs?|gigs?|clients?|commissions?|projects?|opportunit(?:y|ies)|feedback|advice|"
+    r"other|fellow|as|from|with|for|by|and|to|of|"
+    r"tattoo|makeup|make-up|nail|hair|lash|recording|music|musical|voice|vocal|rap)\b)[\w'’/-]+,?"
+)
+ROLE = (
+    r"(?:artists?|illustrators?|painters?|(?:character|cover|card|creature|concept)\s+designers?)\b"
+    r"(?!\s+(?:friends|mutuals|moots|jobs?|work)\b)"
+)
 HIRING_PATTERNS = tuple(re.compile(p, re.I) for p in (
     # "Artist for hire" and "hire me" are artists advertising themselves.
     r"\bhiring\b|(?<!for )\bhire\b(?!\s+me\b)",
-    r"\blooking for\s+(?:an?\s+)?(?:artist|artists|illustrator|illustrators|painter|designer|character designer|cover artist)\b",
-    r"\bseeking\s+(?:an?\s+)?(?:artist|artists|illustrator|illustrators|painter|designer|character designer|cover artist)\b",
-    r"\bneed\s+(?:an?\s+)?(?:artist|illustrator|painter|designer)\b",
-    r"\b(?:artist|illustrator|painter|designer)\s+wanted\b",
+    rf"\b(?:looking for|seeking|searching for|in search of|needs?|needed:?)\s+(?:an?\s+|some\s+)?(?:{DESCRIBER}\s+){{0,4}}{ROLE}",
+    r"\b(?:looking for|seeking|needs?)\s+(?:an?\s+)?designers?\b",
+    r"\b(?:looking for|seeking|needs?|want|pay|paying)\s+(?:someone|somebody|anyone)\s+(?:[\w'’-]+\s+){0,4}?to\s+(?:draw|paint|illustrate|design|sketch)\b",
+    r"\b(?:artist|illustrator|painter|designer)s?\s+(?:wanted|needed)\b",
     r"\bwanted:\s*(?:an?\s+)?(?:artist|illustrator|painter|designer|book cover)\b",
     r"\b(?:looking to commission|commission(?:ing)?\s+(?:an?\s+)?(?:artist|artists|artwork|illustrations?))\b",
     r"\bcommission\s+(?:two|three|\d+)\s+artists?\b",

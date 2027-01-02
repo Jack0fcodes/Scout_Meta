@@ -100,6 +100,22 @@ class FilterTests(unittest.TestCase):
         self.assertRejected(title="Open", content="Hire me! Cheap rates")
         self.assertKept(title="Cover", content="I want to hire an artist, paid")
 
+    def test_hiring_intent(self):
+        for text in (
+            "Looking for a Pokémon card artist", "looking for a freelance illustrator",
+            "Need someone to draw my custom trading card", "Artists wanted for a TCG",
+            "Seeking a dark fantasy artist", "looking for a book cover designer",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(p.has_hiring_intent(text))
+        for text in (
+            "Artist looking for work as an illustrator", "looking for other artists to follow",
+            "looking for artist friends", "looking for a tattoo artist", "need a web designer",
+            "looking for commissions, I'm an artist",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(p.has_hiring_intent(text))
+
     def test_off_topic_jobs(self):
         self.assertRejected(title="Hiring a graphic designer")
         self.assertRejected(title="Job", content="Paid. Hiring a marketing manager")
