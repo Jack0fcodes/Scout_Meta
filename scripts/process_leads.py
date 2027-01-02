@@ -125,40 +125,92 @@ def is_excluded(text: str) -> bool:
     )
 
 
-def normalize_budget(value: object):
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return value if value > 0 else None
-    source = str(value or "")
+def normalize_budget(value: object) -> str:
+    """Return the text budget format required by the Scout app."""
+    if isinstance(value, bool) or value is None:
+        return "unknown"
+    if isinstance(value, (int, float)):
+        if value <= 0:
+            return "unknown"
+        amount = f"{value:,.2f}".rstrip("0").rstrip(".") if isinstance(value, float) else f"{value:,}"
+        # Legacy numeric records no longer retain their original currency.
+        return f"$${amount}"
+    source = str(value).strip()
+    if not source or source.lower() in {"unknown", "not stated", "n/a", "none"}:
+        return "unknown"
     match = CURRENCY.search(source)
     if not match:
-        bare = re.fullmatch(r"\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*", source)
-        match = bare
+        match = re.fullmatch(r"\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*", source)
     if not match:
-        return None
-    try:
-        amount = match.group(1).replace(",", "")
-        return float(amount) if "." in amount else int(amount)
-    except ValueError:
-        return None
+        return "unknown"
+    amount = match.group(1).replace(",", "")
+    symbol = next((s for s in ("$", "€", "£") if s in source), "$")
+    return f"{symbol}{amount}"
+
+
+def platform_from_url(value: str) -> str | None:
+    host = (urlsplit(value).hostname or "").lower()
+    if host in {"facebook.com", "www.facebook.com"}:
+        return "Facebook"
+    if host in {"instagram.com", "www.instagram.com"}:
+        return "Instagram"
+    if host in {"threads.com", "www.threads.com", "threads.net", "www.threads.net"}:
+        return "Threads"
+    return None
+
+
+def post_code_from_url(value: str) -> str | None:
+    """Extract a stable public post code from supported social post URLs."""
+    from urllib.parse import parse_qs
+    parts = urlsplit(value)
+    story_id = parse_qs(parts.query).get("story_fbid", [None])[0]
+    if story_id:
+        return story_id
+    segments = [segment for segment in parts.path.split("/") if segment]
+    for segment in reversed(segments):
+        if segment.startswith(("pfbid", "D")):
+            return segment
+    return None
+
+
+def quality_for_record(content: str, budget: str) -> str:
+    """Assign one of the app's supported labels using completeness signals."""
+    if budget != "unknown" and len(content) >= 120:
+        return "High Quality"
+    if len(content) >= 60:
+        return "Medium"
+    return "Low"
 
 
 def clean_record(row: dict) -> dict | None:
     url = row.get("url")
+    clean_url = str(url).strip() if isinstance(url, str) else ""
+    if not valid_url(clean_url):
+        return None
+    platform = platform_from_url(clean_url)
+    post_code = post_code_from_url(clean_url)
+    if not platform or not post_code:
+        return None
+
+    title = str(row.get("title") or "").strip()
+    content = str(
+        row.get("content") or row.get("raw_text") or row.get("post_text") or ""
+    ).strip()
+    budget = normalize_budget(row.get("budget"))
     cleaned = {
-        "post_id": row.get("post_id"),
-        "platform": "meta",
+        "post_id": f"{platform}-{post_code}",
+        "platform": platform,
         "source": row.get("source"),
         "author": row.get("author"),
-        "title": str(row.get("title") or "").strip(),
-        "content": str(
-            row.get("content") or row.get("raw_text") or row.get("post_text") or ""
-        ).strip(),
-        "url": str(url).strip() if isinstance(url, str) else "",
-        "budget": normalize_budget(row.get("budget")),
+        "title": title,
+        "content": content,
+        "url": clean_url,
+        "budget": budget,
+        "quality": quality_for_record(content, budget),
         "created_at": row.get("created_at"),
     }
-    required = ("post_id", "source", "author", "title", "content", "url", "created_at")
-    if not all(cleaned.get(key) for key in required) or not valid_url(cleaned["url"]):
+    required = ("post_id", "platform", "source", "author", "title", "content", "url", "budget", "quality", "created_at")
+    if not all(cleaned.get(key) for key in required):
         return None
     return cleaned
 
