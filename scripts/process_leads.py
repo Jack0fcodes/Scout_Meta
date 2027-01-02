@@ -71,7 +71,7 @@ PAID_CUES = (
 PAID = phrase_pattern(PAID_CUES)
 # Removed before looking for paid cues, so "no upfront payment" is not evidence.
 NEGATED_PAY = re.compile(
-    r"\b(?:no|not|non|without|isn't|cannot|can't)[\s-]+(?:(?:an?|any|be|offer|offering|upfront|up-front|monetary)\s+)*"
+    r"\b(?:no|not|non|without|isn't|isn’t|cannot|can't|can’t|rather than|instead of)[\s-]+(?:(?:an?|any|be|offer|offering|upfront|up-front|monetary)\s+)*"
     r"(?:paid|pay|paying|payments?|budget)\b", re.I)
 # Words allowed between "looking for a" and the role ("freelance Pokémon card").
 # The excluded ones change the meaning, as in "looking for work as an illustrator"

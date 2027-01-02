@@ -93,6 +93,7 @@ class FilterTests(unittest.TestCase):
         self.assertRejected(content="No upfront payment.")
         self.assertRejected(content="This is not paid")
         self.assertRejected(content="Paid by royalty share")
+        self.assertRejected(content="A creative collaboration rather than a paid commission.")
         self.assertKept(content="No upfront payment, paid on completion.")
 
     def test_artist_self_promotion(self):
