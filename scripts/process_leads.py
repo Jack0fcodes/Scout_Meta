@@ -58,9 +58,9 @@ EXCLUDED_PATTERNS = tuple(re.compile(p, re.I) for p in (
     r"\b(?:hiring|hire|looking for|seeking|need|needs|wanted:?)\s+(?:an?\s+)?(?:[\w-]+\s+){0,2}" + OFF_TOPIC,
 ))
 
-# A request for pricing/rates is treated as a potential paid commission,
-# not as proof of a confirmed payment. The published budget remains null
-# unless a concrete amount is supplied.
+# Signs that money is involved. A clear request for art does not need one, but
+# vague calls and posts that hint at being unpaid do. The published budget stays
+# "unknown" unless a concrete amount is supplied.
 PAID_CUES = (
     "paid", "payment", "payments", "pays", "paying", "budget", "budgets", "usd", "eur", "gbp", "cad",
     "aud", "commission fee", "rate", "rates", "pricing", "price", "prices",
@@ -72,7 +72,12 @@ PAID = phrase_pattern(PAID_CUES)
 # Removed before looking for paid cues, so "no upfront payment" is not evidence.
 NEGATED_PAY = re.compile(
     r"\b(?:no|not|non|without|isn't|isn’t|cannot|can't|can’t|rather than|instead of)[\s-]+(?:(?:an?|any|be|offer|offering|upfront|up-front|monetary)\s+)*"
-    r"(?:paid|pay|paying|payments?|budget)\b", re.I)
+    r"(?:paid|pay|paying|payments?|budget(?!\s+(?:limit|cap|yet|set|in mind)))\b", re.I)
+# Usually unpaid, but acceptable when the post also shows evidence of pay.
+UNPAID_HINTS = re.compile(
+    r"(?<!asking )\bfor free\b|\bfree of charge\b|\bpro bono\b|\bpassion project\b|\bart trades?\b|"
+    r"\bcreative collaboration\b|\bcollab\b|\bexposure\b|\bin exchange\b|\bcash (?:awards?|prizes?)\b|"
+    r"\b(?:entry|submission) fees?\b", re.I)
 # Words allowed between "looking for a" and the role ("freelance Pokémon card").
 # The excluded ones change the meaning, as in "looking for work as an illustrator"
 # or "looking for a tattoo artist".
@@ -85,14 +90,17 @@ ROLE = (
     r"(?:artists?|illustrators?|painters?|(?:character|cover|card|creature|concept)\s+designers?)\b"
     r"(?!\s+(?:friends|mutuals|moots|jobs?|work)\b)"
 )
-HIRING_PATTERNS = tuple(re.compile(p, re.I) for p in (
-    # "Artist for hire" and "hire me" are artists advertising themselves.
-    r"\bhiring\b|(?<!for )\bhire\b(?!\s+me\b)",
+REQUEST_PATTERNS = tuple(re.compile(p, re.I) for p in (
+    r"\b(?:want|wants|wanting|looking|need|needs|ready|like|love|hoping|wish)\s+to\s+(?:hire|commission)\b",
     rf"\b(?:looking for|seeking|searching for|in search of|needs?|needed:?)\s+(?:an?\s+|some\s+)?(?:{DESCRIBER}\s+){{0,4}}{ROLE}",
     r"\b(?:looking for|seeking|needs?)\s+(?:an?\s+)?designers?\b",
     r"\b(?:looking for|seeking|needs?|want|pay|paying)\s+(?:someone|somebody|anyone)\s+(?:[\w'’-]+\s+){0,4}?to\s+(?:draw|paint|illustrate|design|sketch)\b",
     r"\b(?:artist|illustrator|painter|designer)s?\s+(?:wanted|needed)\b",
     r"\bwanted:\s*(?:an?\s+)?(?:artist|illustrator|painter|designer|book cover)\b",
+))
+HIRING_PATTERNS = REQUEST_PATTERNS + tuple(re.compile(p, re.I) for p in (
+    # "Artist for hire" and "hire me" are artists advertising themselves.
+    r"\bhiring\b|(?<!for )\bhire\b(?!\s+me\b)",
     r"\b(?:looking to commission|commission(?:ing)?\s+(?:an?\s+)?(?:artist|artists|artwork|illustrations?))\b",
     r"\bcommission\s+(?:two|three|\d+)\s+artists?\b",
     r"\bopen call\s+for\s+(?:artists|illustrators|creatives)\b",
@@ -100,6 +108,15 @@ HIRING_PATTERNS = tuple(re.compile(p, re.I) for p in (
     r"\b(?:artist|illustrator)\s+to\s+(?:create|design|draw|illustrate)\b",
     r"\banyone\s+(?:is\s+)?welcome\s+to\s+apply\b",
 ))
+# Direct requests, clear enough to accept without any mention of pay. Open calls,
+# general applications and talk about hiring are left out on purpose.
+CLEAR_REQUESTS = tuple(re.compile(p, re.I) for p in (
+    r"\bhiring\b",
+    r"\bcommission\s+(?:two|three|\d+)\s+artists?\b",
+)) + REQUEST_PATTERNS
+ART_WORDS = re.compile(
+    r"\b(?:artists?|artworks?|art|illustrat\w+|paint(?:er|ers|ing|ings)|draw(?:ing|ings)?|"
+    r"(?:character|cover|card|creature|concept)\s+design\w*)\b", re.I)
 NUMBER = r"(?:[0-9]{1,3}(?:[.,][0-9]{3})+(?![0-9])|[0-9]+)(?:[.,][0-9]{1,2}(?![0-9]))?\s?k?(?![\w])"
 RANGE = rf"({NUMBER})(?:\s*(?:-|–|—|to)\s*(?:[A-Z]{{0,2}}[$€£]\s*)?({NUMBER}))?"
 CODE = r"USD|EUR|GBP|CAD|AUD"
@@ -223,6 +240,17 @@ def has_paid_evidence(row: dict, text: str) -> bool:
     if normalize_budget(row.get("budget")) != "unknown":
         return True
     return bool(PAID.search(NEGATED_PAY.sub(" ", text)))
+
+
+def is_acceptable_offer(row: dict, text: str) -> bool:
+    """Accept posts with evidence of pay, or clear art requests with no unpaid hint."""
+    if has_paid_evidence(row, text):
+        return True
+    if NEGATED_PAY.search(text) or UNPAID_HINTS.search(text):
+        return False
+    return bool(
+        ART_WORDS.search(text) and any(pattern.search(text) for pattern in CLEAR_REQUESTS)
+    )
 
 
 def is_excluded(row: dict, text: str) -> bool:
@@ -372,7 +400,7 @@ def process(rows: list, now: datetime, previous: list | None = None) -> tuple[li
     new_leads = []
     counts = {
         "input": len(rows), "invalid_url": 0, "old_or_invalid_date": 0,
-        "excluded": 0, "no_hiring_intent": 0, "no_paid_evidence": 0,
+        "excluded": 0, "no_hiring_intent": 0, "unpaid_or_unclear": 0,
         "duplicates": 0, "invalid_record": 0,
         "new_kept": 0, "history_before": len(history),
         "history_unclean": unclean_history,
@@ -399,8 +427,8 @@ def process(rows: list, now: datetime, previous: list | None = None) -> tuple[li
         if not has_hiring_intent(text):
             counts["no_hiring_intent"] += 1
             continue
-        if not has_paid_evidence(row, text):
-            counts["no_paid_evidence"] += 1
+        if not is_acceptable_offer(row, text):
+            counts["unpaid_or_unclear"] += 1
             continue
         cleaned = clean_record(row)
         if not cleaned:
