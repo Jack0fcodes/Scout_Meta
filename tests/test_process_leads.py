@@ -84,10 +84,32 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(kept(lead(**changes)), [], changes)
 
     def test_paid_evidence_uses_whole_words(self):
-        self.assertRejected(content="Illustrate pirates. No AI-generated art.")
-        self.assertKept(content="Send your rates.")
-        self.assertKept(content="Details on payments in the survey.")
-        self.assertKept(content="No details yet", budget=20)
+        self.assertFalse(p.has_paid_evidence({}, "illustrate pirates. no ai-generated art."))
+        self.assertTrue(p.has_paid_evidence({}, "send your rates."))
+        self.assertTrue(p.has_paid_evidence({}, "details on payments in the survey."))
+        self.assertTrue(p.has_paid_evidence({"budget": 20}, "no details yet"))
+
+    def test_clear_requests_do_not_need_pay(self):
+        for text in (
+            "Looking for an artist for my book cover, DM me",
+            "I want to commission art of my character",
+            "Need someone to draw my Pokémon card. No budget limit.",
+            "Hiring illustrators for a TCG",
+        ):
+            self.assertKept(title="Post", content=text)
+
+    def test_unpaid_or_unclear_posts_need_pay(self):
+        for text in (
+            "Looking for an artist, this is a passion project",
+            "Looking for an artist to draw me for free",
+            "Looking for an artist in exchange for credit",
+            "Open call for artists for our exhibition",
+            "Should I hire an artist or learn to draw?",
+            "We are hiring a warehouse assistant",
+        ):
+            self.assertRejected(title="Post", content=text)
+        self.assertKept(title="Post", content="Looking for an artist, passion project but paid")
+        self.assertKept(title="Post", content="Open call for artists, paid")
 
     def test_negated_payment(self):
         self.assertRejected(content="No upfront payment.")
