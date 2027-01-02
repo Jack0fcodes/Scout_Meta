@@ -134,7 +134,7 @@ def normalize_budget(value: object) -> str:
             return "unknown"
         amount = f"{value:,.2f}".rstrip("0").rstrip(".") if isinstance(value, float) else f"{value:,}"
         # Legacy numeric records no longer retain their original currency.
-        return f"$${amount}"
+        return f"${amount}"
     source = str(value).strip()
     if not source or source.lower() in {"unknown", "not stated", "n/a", "none"}:
         return "unknown"
