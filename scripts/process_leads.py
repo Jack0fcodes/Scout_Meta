@@ -22,6 +22,11 @@ PLATFORM_HOSTS = {
     "threads.net": "Threads", "www.threads.net": "Threads",
 }
 
+# The Drive file's created_at values are 16 hours late (UTC+8 and UTC-8 mixed up).
+SOURCE_SHIFT = timedelta(hours=16)
+CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+CODE_EPOCH_MS = 1314220021721
+
 
 def phrase_pattern(phrases: tuple) -> re.Pattern:
     """Match any phrase as whole words, so "rate" does not match "generated"."""
@@ -131,17 +136,71 @@ def lead_key(value: str) -> str:
     return f"{platform_from_url(value.strip())}-{code}" if code else normalize_url(value)
 
 
-def is_recent(value: object, now: datetime) -> bool:
+def parse_time(value: object) -> datetime | None:
     if not isinstance(value, str):
-        return False
+        return None
     try:
-        date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        date = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
         if date.tzinfo is None:
             date = date.replace(tzinfo=timezone.utc)
-        date = date.astimezone(timezone.utc)
-        return now - timedelta(days=30) <= date <= now + timedelta(hours=24)
-    except (ValueError, TypeError):
-        return False
+        return date.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+
+
+def format_time(value: datetime) -> str:
+    return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def time_from_post_code(url: object) -> datetime | None:
+    """Read the creation time that Instagram and Threads encode in post codes."""
+    if not valid_url(url) or platform_from_url(url.strip()) == "Facebook":
+        return None
+    code = post_code_from_url(url.strip())
+    if not code or len(code) != 11:
+        return None
+    media_id = 0
+    for char in code:
+        media_id = media_id * 64 + CODE_ALPHABET.index(char)
+    return datetime.fromtimestamp(((media_id >> 23) + CODE_EPOCH_MS) / 1000, timezone.utc)
+
+
+def source_shift(row: dict) -> timedelta | None:
+    """Return how late this row's created_at is, or None if it cannot be checked."""
+    created, actual = parse_time(row.get("created_at")), time_from_post_code(row.get("url"))
+    if created is None or actual is None:
+        return None
+    # A post can be published somewhat after its code was made, never before.
+    late = created - actual >= SOURCE_SHIFT - timedelta(minutes=1)
+    return SOURCE_SHIFT if late else timedelta(0)
+
+
+def correct_times(rows: list) -> list:
+    """Return rows with the Drive file's 16-hour created_at error removed.
+
+    Instagram and Threads rows are checked one by one, so this stops correcting
+    once the source is fixed. Facebook codes hold no time, so those rows follow
+    the newest checkable row in the same file, or the known error without one.
+    """
+    checked = [
+        (time_from_post_code(row["url"]), shift)
+        for row in rows
+        if isinstance(row, dict) and (shift := source_shift(row)) is not None
+    ]
+    default = max(checked)[1] if checked else SOURCE_SHIFT
+    corrected = []
+    for row in rows:
+        created = parse_time(row.get("created_at")) if isinstance(row, dict) else None
+        if created is not None:
+            shift = source_shift(row)
+            row = {**row, "created_at": format_time(created - (default if shift is None else shift))}
+        corrected.append(row)
+    return corrected
+
+
+def is_recent(value: object, now: datetime) -> bool:
+    date = parse_time(value)
+    return date is not None and now - timedelta(days=30) <= date <= now
 
 
 def has_hiring_intent(text: str) -> bool:
@@ -306,7 +365,7 @@ def process(rows: list, now: datetime, previous: list | None = None) -> tuple[li
         "new_kept": 0, "history_before": len(history),
         "history_unclean": unclean_history,
     }
-    for row in rows:
+    for row in correct_times(rows):
         if not isinstance(row, dict):
             counts["invalid_record"] += 1
             continue

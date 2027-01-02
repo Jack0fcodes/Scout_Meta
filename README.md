@@ -20,6 +20,9 @@ shared as "Anyone with the link".
 | `quality` | `High Quality`, `Medium` or `Low` |
 | `source`, `author`, `title`, `content`, `url`, `created_at` | Non-empty text |
 
+`created_at` is the publish time in UTC. The Drive file currently reports it 16
+hours late; `process_leads.py` corrects new posts and stops once the source is right.
+
 Published leads are kept permanently. Filter changes affect new posts only.
 
 ## Tests

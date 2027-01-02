@@ -125,5 +125,35 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(counts["history_unclean"], 1)
 
 
+class TimeTests(unittest.TestCase):
+    IG = "https://www.instagram.com/p/DhBfgkViLFo/"
+    FB = "https://www.facebook.com/u/posts/pfbid0abc"
+    REAL, LATE = "2026-12-16T20:45:16Z", "2026-12-17T12:45:16Z"
+
+    def times(self, *rows):
+        return [r["created_at"] for r in p.correct_times([lead(url=u, created_at=c) for u, c in rows])]
+
+    def test_late_source_is_corrected(self):
+        self.assertEqual(self.times((self.IG, self.LATE)), [self.REAL])
+        self.assertEqual(self.times((self.IG, "2026-12-17T20:45:16+08:00")), [self.REAL])
+
+    def test_correct_source_is_left_alone(self):
+        self.assertEqual(self.times((self.IG, self.REAL)), [self.REAL])
+
+    def test_facebook_follows_the_rest_of_the_file(self):
+        self.assertEqual(self.times((self.FB, self.LATE), (self.IG, self.LATE)), [self.REAL] * 2)
+        self.assertEqual(self.times((self.FB, self.LATE), (self.IG, self.REAL)), [self.LATE, self.REAL])
+        self.assertEqual(self.times((self.FB, self.LATE)), [self.REAL])
+
+    def test_history_is_not_shifted_again(self):
+        once = kept(lead(url=self.FB))
+        self.assertEqual(kept(previous=once), once)
+
+    def test_future_dates_are_rejected(self):
+        self.assertTrue(p.is_recent("2027-01-02T00:00:00Z", NOW))
+        self.assertFalse(p.is_recent("2027-01-02T00:00:01Z", NOW))
+        self.assertEqual(kept(lead(url=self.FB, created_at="2027-01-02T16:00:01Z")), [])
+
+
 if __name__ == "__main__":
     unittest.main()
